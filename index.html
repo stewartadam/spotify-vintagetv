@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Pair Spotify with Vintage TV</title>
+<style>
+  body { font: 1rem/1.5 system-ui, sans-serif; max-width: 36rem; margin: 2rem auto; padding: 0 1rem; }
+  textarea, button { box-sizing: border-box; font: inherit; width: 100%; padding: .5rem; margin-bottom: .75rem; }
+  textarea { min-height: 6rem; }
+</style>
+<h1>Pair Spotify with Vintage TV</h1>
+<p id="status" role="status"></p>
+<section id="handoff" hidden>
+  <label>Pairing response <textarea id="response" readonly spellcheck="false"></textarea></label>
+  <button id="copy">Copy pairing response</button>
+  <p>Rejoin your VintageTV-Setup Wi-Fi and paste this into <strong>Finish pairing</strong> at <a href="http://192.168.4.1/">192.168.4.1</a>.</p>
+</section>
+<script>
+  const query = new URLSearchParams(window.location.search);
+  history.replaceState(null, "", window.location.pathname);
+  const code = query.get("code");
+  const state = query.get("state");
+  const status = document.getElementById("status");
+  const text = document.getElementById("response");
+  if (code && state && !query.has("error")) {
+    text.value = JSON.stringify({ code, state });
+    document.getElementById("handoff").hidden = false;
+    status.textContent = "Spotify authorized this request.";
+  } else {
+    status.textContent = "Spotify authorization did not complete. Start again from the Stamp’s setup page.";
+  }
+  document.getElementById("copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text.value);
+      status.textContent = "Copied. Return to the Stamp’s setup page.";
+    } catch {
+      text.select();
+      status.textContent = "Copy the selected text, then return to the Stamp’s setup page.";
+    }
+  });
+</script>
+</html>
