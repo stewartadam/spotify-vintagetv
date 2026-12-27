@@ -1,0 +1,7 @@
+.venv/
+.pio/
+.pio-core/
+sdkconfig*
+!sdkconfig.defaults
+build/
+.DS_Store

@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+cd "$(dirname "$0")"
+mkdir -p build
+sdl_flags=$(pkg-config --cflags --libs sdl2)
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -O2 -Isrc \
+    simulator/main.c src/pattern.c $sdl_flags -o build/vintagetv
+exec build/vintagetv "$@"

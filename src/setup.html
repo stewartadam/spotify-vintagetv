@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vintage TV Setup</title>
+<style>
+  body { font: 1rem/1.5 system-ui, sans-serif; max-width: 36rem; margin: 2rem auto; padding: 0 1rem; }
+  fieldset { margin-block: 1.5rem; }
+  input, textarea, button { box-sizing: border-box; font: inherit; width: 100%; padding: .5rem; margin-block: .25rem .75rem; }
+  textarea { min-height: 5rem; }
+  [role=status] { min-height: 1.5em; }
+</style>
+<h1>Vintage TV Setup</h1>
+<form id="wifi">
+  <fieldset>
+    <legend>Home Wi-Fi</legend>
+    <label>Network name <input name="ssid" required maxlength="32" autocapitalize="none"></label>
+    <label>Password <input name="password" type="password" maxlength="64"></label>
+    <button>Connect the Stamp</button>
+    <p id="wifi-status" role="status"></p>
+  </fieldset>
+</form>
+<form id="spotify">
+  <fieldset>
+    <legend>Spotify app</legend>
+    <label>Client ID <input name="client_id" required maxlength="32" autocapitalize="none"></label>
+    <label>Registered HTTPS callback URL <input name="callback" type="url" required maxlength="256" autocapitalize="none"></label>
+    <button>Generate sign-in link</button>
+    <p id="spotify-status" role="status"></p>
+    <div id="link-panel" hidden>
+      <label>Spotify sign-in link <textarea id="authorize-link" readonly spellcheck="false"></textarea></label>
+      <p>Copy this link. Switch your phone to its usual Wi-Fi or cellular data, then paste the link into a new tab. Sign in and copy the pairing response. Return to VintageTV-Setup to finish.</p>
+    </div>
+  </fieldset>
+</form>
+<form id="pair">
+  <fieldset>
+    <legend>Finish pairing</legend>
+    <label>Pairing response <textarea name="response" required maxlength="4096" spellcheck="false" autocapitalize="none"></textarea></label>
+    <button>Finish pairing</button>
+    <p id="pair-status" role="status"></p>
+  </fieldset>
+</form>
+<script>
+  async function submit(path, body) {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(text);
+    return text;
+  }
+
+  function handleForm(id, action) {
+    const form = document.getElementById(id);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = document.getElementById(id + "-status");
+      const button = form.querySelector("button");
+      button.disabled = true;
+      status.textContent = "Working…";
+      try {
+        status.textContent = await action(Object.fromEntries(new FormData(form)));
+      } catch (error) {
+        status.textContent = error instanceof TypeError
+          ? "Connection changed. Rejoin VintageTV-Setup and try again."
+          : error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  handleForm("wifi", (fields) => submit("/wifi", fields));
+  handleForm("spotify", async (fields) => {
+    const panel = document.getElementById("link-panel");
+    panel.hidden = true;
+    document.getElementById("authorize-link").value = await submit("/spotify/start", fields);
+    panel.hidden = false;
+    return "Sign-in link ready.";
+  });
+  handleForm("pair", async (fields) => {
+    let pairing;
+    try {
+      pairing = JSON.parse(fields.response);
+    } catch {
+      throw new Error("Paste the pairing response from the callback page.");
+    }
+    const result = await submit("/spotify/finish", pairing);
+    document.getElementById("pair").reset();
+    return result;
+  });
+</script>
+</html>
