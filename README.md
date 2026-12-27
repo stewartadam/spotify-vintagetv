@@ -64,8 +64,9 @@ PLATFORMIO_CORE_DIR="$PWD/.pio-core" PLATFORMIO_BUILD_DIR="$PWD/.pio/build-spoti
 
 ### Register the app once
 
-1. Publish [callback/index.html](callback/index.html) as a static page at an
-   HTTPS URL you control. The page displays the one-time pairing response.
+1. Use the site's HTTPS URL shown in **Settings → Pages**, or publish
+   [callback/index.html](callback/index.html) at your own HTTPS URL.
+   The page displays the one-time pairing response.
 2. Create a project in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
    using **Web API** and enter that exact HTTPS URL under **Redirect URIs**.
    Keep the Client ID and URL handy for setup. The firmware uses OAuth with
@@ -180,8 +181,13 @@ The merged binary is not an OTA image.
 
 ## Licensing and provenance
 
-The app and its driver are GPL-3.0-or-later. The complete upstream driver
-is vendored in `components/esp32_composite_video_lib`, pinned to commit
+The original Vintage TV source, including the callback, is available under
+the [MIT License](LICENSE). Files marked `MIT OR GPL-3.0-or-later` are also
+available under GPL-3.0-or-later.
+
+The firmware built with the composite video driver is distributed as a whole
+under [GPL-3.0-or-later](LICENSE-GPL-3.0). The complete driver is vendored in
+`components/esp32_composite_video_lib`, pinned to commit
 `a1f5c7669aa274f148157947cdb7c94459e23777` of
 [ESP32 Composite Video Library](https://github.com/aquaticus/esp32_composite_video_lib/tree/a1f5c7669aa274f148157947cdb7c94459e23777).
 Keep its copyright and license notices. The M5Stamp Pico board definition
