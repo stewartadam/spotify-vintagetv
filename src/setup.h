@@ -7,7 +7,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 
-enum { GOT_IP = BIT0, PAIRED = BIT1, SPOTIFY_TOKEN_CAPACITY = 1024 };
+enum { GOT_IP = BIT0, SETUP_AP = BIT1, SPOTIFY_CHANGED = BIT2, SPOTIFY_TOKEN_CAPACITY = 1024 };
+#define PORTAL_HOST "vintagetv"
 
 typedef struct {
     char ssid[33];
@@ -24,10 +25,16 @@ typedef struct {
     int64_t expires_at;
 } spotify_pairing_t;
 
+// Safe to serialize on the home network. No credentials or pairing secrets.
+typedef struct {
+    char client_id[65], callback[257], ssid[33];
+    const char *playback;
+    int error;
+    bool paired;
+} spotify_status_t;
+void spotify_status(spotify_status_t *status);
 bool spotify_clock_ready(void);
-bool spotify_connect_wifi(const spotify_settings_t *settings);
-bool spotify_save_settings(const spotify_settings_t *settings);
-int spotify_exchange_code(const spotify_pairing_t *pairing, const char *code,
-                          spotify_settings_t *settings);
+bool spotify_join_wifi(const char *ssid, const char *password);
+int spotify_exchange_code(const spotify_pairing_t *pairing, const char *code);
 char *spotify_form_value(char *output, const char *value);
-bool setup_run(spotify_settings_t *settings, esp_netif_t *ap, EventGroupHandle_t events);
+bool setup_start(esp_netif_t *sta, esp_netif_t *ap, EventGroupHandle_t events);

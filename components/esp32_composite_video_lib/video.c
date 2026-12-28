@@ -38,7 +38,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "math.h"
 #include <esp_log.h>
 #include <string.h>
-#include <freertos/event_groups.h>
+#include <freertos/semphr.h>
 
 static const char* TAG = "VIDEO";
 
@@ -113,7 +113,16 @@ static uint32_t g_pixel_calls_count;
 static intr_handle_t i2s_interrupt_handle;
 static lldesc_t DRAM_ATTR dma_buffers[2] = {0};
 static int volatile g_current_scan_line = 0;
-EventGroupHandle_t g_video_event_group=NULL;
+// Vintage TV: signal the single frame consumer directly from the I2S ISR.
+static SemaphoreHandle_t frame_ready;
+
+static inline IRAM_ATTR void signal_frame_ready(void)
+{
+    BaseType_t wake = pdFALSE;
+    xSemaphoreGiveFromISR(frame_ready, &wake);
+    if (wake)
+        portYIELD_FROM_ISR();
+}
 
 DRAM_ATTR volatile VIDEO_SIGNAL_PARAMS g_video_signal;
 
@@ -402,11 +411,11 @@ void video_stop(void)
         g_video_signal.frame_buffer=NULL;
     }
 
-    if( g_video_event_group )
+    if( frame_ready )
     {
-        ESP_LOGD(TAG, "Delete event group");
-        vEventGroupDelete(g_video_event_group);
-        g_video_event_group = NULL;
+        ESP_LOGD(TAG, "Delete frame semaphore");
+        vSemaphoreDelete(frame_ready);
+        frame_ready = NULL;
     }
 
     ESP_LOGI(TAG, "Video generation stopped.");
@@ -435,14 +444,14 @@ void video_init(uint16_t width, uint16_t height, FRAME_BUFFER_FORMAT fb_format, 
         video_stop();
     }
 
-    if( NULL == g_video_event_group )
+    if( NULL == frame_ready )
     {
-        g_video_event_group = xEventGroupCreate();
+        frame_ready = xSemaphoreCreateBinary();
 
 
-        if( NULL == g_video_event_group )
+        if( NULL == frame_ready )
         {   
-            ESP_LOGE(TAG,"Failed to create event group");
+            ESP_LOGE(TAG,"Failed to create frame semaphore");
 
             assert(false);
             return;
@@ -804,10 +813,6 @@ static inline IRAM_ATTR void pal_render_scan_line(void)
 #if CONFIG_VIDEO_TRIGGER_MODE_FIELD
         DIAG_PIN_HI();
 #endif
-        xEventGroupClearBits( g_video_event_group,
-            COMPOSITE_EVENT_FRAME_END_BIT |
-            COMPOSITE_EVENT_FRAME_VISIBLE_END_BIT
-        );
     }
 
     g_current_scan_line++;
@@ -845,7 +850,7 @@ static inline IRAM_ATTR void pal_render_scan_line(void)
         if( g_current_scan_line == g_video_signal.offset_y_lines+g_video_signal.height_pixels && even_frame )
         {
             // All visible lines passed
-            xEventGroupSetBits(g_video_event_group, COMPOSITE_EVENT_FRAME_VISIBLE_END_BIT);
+            signal_frame_ready();
         }
 
         signal_blank_line();
@@ -865,10 +870,6 @@ static inline IRAM_ATTR void pal_render_scan_line(void)
         DIAG_PIN_LO();
 #endif
         g_current_scan_line=0;
-        if( even_frame )
-        {
-            xEventGroupSetBits(g_video_event_group, COMPOSITE_EVENT_FRAME_END_BIT);
-        }
     }
 }
 
@@ -882,10 +883,6 @@ static inline IRAM_ATTR void ntsc_render_scan_line(void)
 #if CONFIG_VIDEO_TRIGGER_MODE_FIELD
         DIAG_PIN_HI();
 #endif
-        xEventGroupClearBits( g_video_event_group,
-                              COMPOSITE_EVENT_FRAME_END_BIT |
-                                  COMPOSITE_EVENT_FRAME_VISIBLE_END_BIT
-        );
     }
 
     g_current_scan_line++;
@@ -922,7 +919,7 @@ static inline IRAM_ATTR void ntsc_render_scan_line(void)
         if( g_current_scan_line == g_video_signal.offset_y_lines+g_video_signal.height_pixels && first_field )
         {
             // All visible lines passed
-            xEventGroupSetBits(g_video_event_group, COMPOSITE_EVENT_FRAME_VISIBLE_END_BIT);
+            signal_frame_ready();
         }
 
         signal_blank_line();
@@ -938,10 +935,6 @@ static inline IRAM_ATTR void ntsc_render_scan_line(void)
         DIAG_PIN_LO();
 #endif
         g_current_scan_line=0;
-        if( !first_field )
-        {
-            xEventGroupSetBits(g_video_event_group, COMPOSITE_EVENT_FRAME_END_BIT);
-        }
     }
 }
 
@@ -1092,15 +1085,9 @@ uint16_t video_get_height(void)
 
 void video_wait_frame(void)
 {
-    const TickType_t xTicksToWait = 1000 / portTICK_PERIOD_MS;
-
-    xEventGroupWaitBits(
-            g_video_event_group,
-            COMPOSITE_EVENT_FRAME_VISIBLE_END_BIT,
-            pdTRUE,         // clear bits (true) or not
-            pdFALSE,
-            xTicksToWait ); //max 100ms
-
+    // Drop any stale signal after a slow render instead of drawing mid-field.
+    xSemaphoreTake(frame_ready, 0);
+    xSemaphoreTake(frame_ready, pdMS_TO_TICKS(1000));
 }
 
 /**

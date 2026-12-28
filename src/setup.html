@@ -1,96 +1,369 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vintage TV Setup</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vintage TV</title>
 <style>
-  body { font: 1rem/1.5 system-ui, sans-serif; max-width: 36rem; margin: 2rem auto; padding: 0 1rem; }
-  fieldset { margin-block: 1.5rem; }
-  input, textarea, button { box-sizing: border-box; font: inherit; width: 100%; padding: .5rem; margin-block: .25rem .75rem; }
-  textarea { min-height: 5rem; }
-  [role=status] { min-height: 1.5em; }
+  [hidden] { display:none !important }
+  * { box-sizing:border-box }
+  body { background:#eeece3; color:#262824; font:16px/1.5 system-ui,sans-serif; max-width:38rem; margin:auto; padding:1.5rem 1rem 4rem }
+  header { border-top:5px solid; padding:1rem 0 }
+  h1 { font-size:2.1rem; line-height:1; letter-spacing:-.06em; margin:0 0 .6rem }
+  h1::before { content:""; display:inline-block; width:1em; height:.73em; border:4px solid; border-radius:25%; margin-right:.3em; background:repeating-linear-gradient(#ba4624 0 2px,transparent 2px 4px) }
+  #connection, #stats { font: bold 13px/1.5 monospace; color:#59594f }
+  nav { display:flex; gap:4px; border-bottom:2px solid #262824; margin-bottom:1rem }
+  button, input, textarea, select { font:inherit; width:100%; border:1px solid #9c9b91; padding:.7rem; border-radius:4px; background:white; color:inherit }
+  button { font-weight:650; background:#262824; color:white; border:none; cursor:pointer }
+  button:disabled { opacity:.55 }
+  #update { border-top:1px solid #cbc9bd; margin-top:1rem }
+  nav button { padding-inline:.25rem; background:transparent; color:inherit; border-radius:4px 4px 0 0 }
+  nav button[aria-pressed=true] { background:#262824; color:white }
+  section, details { margin:1rem 0; padding:1rem; border:1px solid #cbc9bd; border-radius:6px; background:#faf9f3 }
+  summary,h2 { font-size:1.13rem; font-weight:700; margin:0 }
+  summary { cursor:pointer }
+  summary::marker,a { color:#a53917 }
+  label { display:block; font-weight:600; margin:.8rem 0 }
+  input,textarea,select { display:block; margin-top:.3rem; font-weight:400 }
+  textarea { min-height:7rem }
+  p { margin:.6rem 0; overflow-wrap:anywhere }
+  p:empty { display:none }
+  #account { border-left:4px solid #aa3b19 }
+  #account[data-paired=true] { border-color:#33704b }
+  #account h2 { font-size:1rem }
+  #account p { margin:0 }
+  input[type=checkbox] { display:inline; width:auto; accent-color:#aa3b19 }
+  .primary { background:#aa3b19 }
+  canvas { width:100%; height:auto; background:#171817; image-rendering:pixelated; border-radius:5px; margin-top:1rem }
 </style>
-<h1>Vintage TV Setup</h1>
-<form id="wifi">
-  <fieldset>
-    <legend>Home Wi-Fi</legend>
-    <label>Network name <input name="ssid" required maxlength="32" autocapitalize="none"></label>
-    <label>Password <input name="password" type="password" maxlength="64"></label>
-    <button>Connect the Stamp</button>
-    <p id="wifi-status" role="status"></p>
-  </fieldset>
-</form>
-<form id="spotify">
-  <fieldset>
-    <legend>Spotify app</legend>
-    <label>Client ID <input name="client_id" required maxlength="32" autocapitalize="none"></label>
-    <label>Registered HTTPS callback URL <input name="callback" type="url" required maxlength="256" autocapitalize="none"></label>
-    <button>Generate sign-in link</button>
-    <p id="spotify-status" role="status"></p>
-    <div id="link-panel" hidden>
-      <label>Spotify sign-in link <textarea id="authorize-link" readonly spellcheck="false"></textarea></label>
-      <p>Copy this link. Switch your phone to its usual Wi-Fi or cellular data, then paste the link into a new tab. Sign in and copy the pairing response. Return to VintageTV-Setup to finish.</p>
-    </div>
-  </fieldset>
-</form>
-<form id="pair">
-  <fieldset>
-    <legend>Finish pairing</legend>
-    <label>Pairing response <textarea name="response" required maxlength="4096" spellcheck="false" autocapitalize="none"></textarea></label>
-    <button>Finish pairing</button>
-    <p id="pair-status" role="status"></p>
-  </fieldset>
-</form>
+<header><h1>Vintage TV</h1><div id="connection" role="status">Checking connection…</div></header>
+<nav hidden id="nav" aria-label="Device">
+  <button id="status-tab" aria-pressed="true" aria-controls="status">Status</button>
+  <button id="settings-tab" aria-pressed="false" aria-controls="settings">Settings</button>
+  <button id="setup-tab" aria-pressed="false" aria-controls="setup">Setup</button>
+</nav>
+<main id="status" hidden>
+<section id="account" hidden>
+  <h2 id="pairing-state"></h2>
+  <p id="playback" role="status"></p>
+</section>
+  <section>
+    <h2>TV output</h2>
+    <p id="stats"></p>
+    <canvas hidden id="screen" width="320" height="240" aria-label="Live TV preview"></canvas>
+    <label>Preview quality<select id="quality">
+      <option value="S">Smooth · 160 × 120</option>
+      <option value="F">Full resolution · 320 × 240</option>
+    </select></label>
+    <button id="toggle">Start preview</button>
+    <p id="preview-status" role="status"></p>
+  </section>
+</main>
+<main id="settings" hidden>
+  <section>
+    <h2>Display settings</h2>
+    <form id="display">
+      <label>Display mode<select name="mode">
+        <option value="artwork">Spotify artwork</option>
+        <option value="pattern">Test pattern</option>
+      </select></label>
+      <label><input id="effects" name="effects" type="checkbox" checked> Animate artwork with TV static</label>
+      <button>Set display mode</button>
+      <p id="display-status" role="status"></p>
+    </form>
+  </section>
+</main>
+<main id="setup" hidden>
+  <div id="network" hidden>
+    <section id="join">
+      <h2>Home Wi-Fi</h2>
+      <p>Use a 2.4 GHz network. Stay connected to VintageTV-Setup until a home address appears.</p>
+      <form id="wifi">
+        <label>Network name<input name="ssid" required maxlength="32" autocapitalize="none" spellcheck="false"></label>
+        <label>Wi-Fi password<input name="password" type="password" maxlength="64" autocomplete="off"></label>
+        <button class="primary">Connect the Stamp</button>
+        <p id="wifi-status" role="status"></p>
+      </form>
+      <p id="home-portal" hidden>Switch your phone to home Wi-Fi, then open <a href="http://vintagetv.local/">vintagetv.local</a> or <a id="ip-portal"></a>.</p>
+    </section>
+  </div>
+  <div id="music" hidden>
+    <details id="sign-in" open>
+      <summary>1 · Spotify sign-in</summary>
+      <form id="spotify">
+        <label>Client ID<input id="client-id" name="client_id" required maxlength="32" autocapitalize="none" spellcheck="false"></label>
+        <label>Registered HTTPS callback URL<input id="callback" name="callback" type="url" required maxlength="256" autocapitalize="none"></label>
+        <p id="callback-help">Match the registered URL exactly, including any final slash.</p>
+        <button class="primary">Sign in with Spotify ↗</button>
+        <p id="spotify-status" role="status"></p>
+      </form>
+    </details>
+    <details id="finish">
+      <summary>2 · Finish pairing</summary>
+      <p>Copy the pairing response from the Spotify callback tab and paste it below within 10 minutes.</p>
+      <a id="retry" target="_blank" rel="noopener noreferrer" hidden>Open Spotify sign-in ↗</a>
+      <form id="pair">
+        <label>Pairing response<textarea name="response" required maxlength="4096" spellcheck="false" autocapitalize="none"></textarea></label>
+        <button class="primary">Finish pairing</button>
+        <p id="pair-status" role="status"></p>
+      </form>
+    </details>
+    <details id="firmware">
+      <summary>Firmware update</summary>
+      <p id="version"></p>
+      <button id="check">Check for Updates</button>
+      <p id="release" role="status"></p>
+      <button hidden id="install" class="primary">Install update</button>
+      <form id="update">
+        <label>Manual upload<input name="firmware" type="file" accept=".bin" required></label>
+        <button id="upload">Install selected file</button>
+        <p id="update-status" role="status"></p>
+      </form>
+    </details>
+  </div>
+</main>
 <script>
-  async function submit(path, body) {
+  const el = id => document.getElementById(id);
+  let installing = false, localSetup, lastMode, lastEffects;
+  const tabs = ["status", "settings", "setup"];
+  function tab(active) {
+    for (const name of tabs) {
+      el(name).hidden = active !== name;
+      el(name + "-tab").setAttribute("aria-pressed", active === name);
+    }
+    if (active !== "status") stopPreview();
+  }
+  for (const name of tabs) el(name + "-tab").onclick = () => tab(name);
+
+  async function request(path, body, type = "application/json") {
     const response = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
+      method:"POST", cache:"no-store", redirect:"error",
+      headers:{"Content-Type":type, "X-VintageTV-Request":"1"},
+      body:type === "application/json" ? JSON.stringify(body) : body
     });
-    const text = await response.text();
-    if (!response.ok) throw new Error(text);
-    return text;
+    if (!response.ok) throw new Error(await response.text());
+    return response.text();
   }
 
-  function handleForm(id, action) {
-    const form = document.getElementById(id);
-    form.addEventListener("submit", async (event) => {
+  function form(id, action) {
+    const node = el(id);
+    node.onsubmit = async event => {
       event.preventDefault();
-      const status = document.getElementById(id + "-status");
-      const button = form.querySelector("button");
+      const status = el(id + "-status"), button = node.querySelector("button");
       button.disabled = true;
       status.textContent = "Working…";
       try {
-        status.textContent = await action(Object.fromEntries(new FormData(form)));
+        status.textContent = await action(Object.fromEntries(new FormData(node)));
       } catch (error) {
-        status.textContent = error instanceof TypeError
-          ? "Connection changed. Rejoin VintageTV-Setup and try again."
-          : error.message;
+        status.textContent = error instanceof TypeError ? "Connection lost. Check Wi-Fi and reopen the portal." : error.message;
       } finally {
         button.disabled = false;
       }
-    });
+    };
   }
-
-  handleForm("wifi", (fields) => submit("/wifi", fields));
-  handleForm("spotify", async (fields) => {
-    const panel = document.getElementById("link-panel");
-    panel.hidden = true;
-    document.getElementById("authorize-link").value = await submit("/spotify/start", fields);
-    panel.hidden = false;
-    return "Sign-in link ready.";
-  });
-  handleForm("pair", async (fields) => {
-    let pairing;
+  form("wifi", fields => request("/wifi", fields));
+  form("spotify", async fields => {
+    // Reserve the tab during the click, before the asynchronous PKCE request.
+    const popup = window.open("about:blank", "_blank");
+    if (popup) popup.opener = null;
     try {
-      pairing = JSON.parse(fields.response);
-    } catch {
-      throw new Error("Paste the pairing response from the callback page.");
+      const url = await request("/spotify/start", fields);
+      if (!url.startsWith("https://accounts.spotify.com/authorize?")) throw new Error("Invalid sign-in URL.");
+      console.log("Spotify sign-in URL", url);
+      el("retry").href = url;
+      el("retry").hidden = false;
+      el("sign-in").open = false;
+      el("finish").open = true;
+      el("pair").reset();
+      el("pair-status").textContent = popup ? "" : "Pop-up blocked. Use the sign-in link above.";
+      if (popup && !popup.closed) popup.location.replace(url);
+      return "";
+    } catch (err) {
+      if (popup) popup.close();
+      throw err;
     }
-    const result = await submit("/spotify/finish", pairing);
-    document.getElementById("pair").reset();
+  });
+  form("pair", async fields => {
+    let pairing;
+    try { pairing = JSON.parse(fields.response); }
+    catch { throw new Error("Paste the pairing response from the callback page."); }
+    const result = await request("/spotify/finish", pairing);
+    el("pair").reset();
+    el("retry").hidden = true;
+    el("retry").removeAttribute("href");
+    await refresh();
     return result;
   });
+  form("display", async fields => {
+    const result = await request("/display", {pattern:fields.mode === "pattern", effects:!!fields.effects});
+    await refresh();
+    return result;
+  });
+  function busy(value) {
+    installing = value;
+    for (const id of ["toggle", "check", "install", "upload"]) el(id).disabled = value;
+  }
+  let release;
+  el("check").onclick = async () => {
+    busy(true);
+    el("install").hidden = true;
+    el("release").textContent = "Checking GitHub Pages…";
+    try {
+      release = JSON.parse(await request("/updates/check"));
+      el("release").textContent = release.available
+        ? release.version + " available · " + Math.ceil(release.size / 1024) + " KiB. Installation restarts the TV."
+        : "You’re up to date.";
+      el("install").hidden = !release.available;
+      el("install").textContent = "Install " + release.version;
+    } catch (error) {
+      el("release").textContent = error.message;
+    } finally { busy(false); }
+  };
+  el("install").onclick = async () => {
+    busy(true);
+    el("release").textContent = "Downloading and verifying firmware…";
+    try {
+      el("release").textContent = await request("/updates/install", {version:release.version, sha256:release.sha256});
+      el("install").hidden = true;
+    } catch (error) {
+      el("release").textContent = error.message;
+    } finally { busy(false); }
+  };
+  form("update", async ({firmware}) => {
+    stopPreview();
+    busy(true);
+    try { return await request("/update", firmware, "application/octet-stream"); }
+    finally { busy(false); }
+  });
+
+  const canvas = el("screen"), ctx = canvas.getContext("2d");
+  let live = false, socket, timer;
+  function disconnect() {
+    clearTimeout(timer);
+    const old = socket;
+    socket = null;
+    if (old) old.close();
+    canvas.hidden = true;
+  }
+  function stopPreview() {
+    live = false;
+    disconnect();
+    el("toggle").textContent = "Start preview";
+    el("preview-status").textContent = "";
+  }
+  function startStream() {
+    if (!live || document.hidden || socket || installing || el("status").hidden) return;
+    const compact = el("quality").value === "S";
+    const mode = compact ? "S" : "F";
+    canvas.width = compact ? 160 : 320;
+    canvas.height = compact ? 120 : 240;
+    const image = ctx.createImageData(canvas.width, canvas.height);
+    const ws = socket = new WebSocket("ws://" + location.host + "/stream");
+    ws.binaryType = "arraybuffer";
+    el("preview-status").textContent = "Connecting…";
+    let pending = 0, count = 0, sample, next;
+    // Two pulls at most. Never build up a queue when Wi-Fi slows down.
+    function pull() {
+      if (ws !== socket || ws.readyState !== WebSocket.OPEN || pending >= 2) return;
+      ws.send(mode);
+      pending++;
+      next = performance.now() + 1000 / 30;
+      timer = setTimeout(pull, 1000 / 30);
+    }
+    ws.onopen = () => { sample = performance.now(); pull(); };
+    ws.onmessage = event => {
+      if (ws !== socket) return;
+      pending--;
+      const bytes = new Uint8Array(event.data);
+      if (bytes.length * 8 !== image.data.length) return ws.close();
+      for (let i = 0; i < bytes.length * 2; i++) {
+        const v = ((bytes[i >> 1] >> (4 * (i & 1))) & 15) * 17;
+        image.data[i*4] = image.data[i*4 + 1] = image.data[i*4 + 2] = v;
+        image.data[i*4 + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0);
+      canvas.hidden = false;
+      const now = performance.now();
+      if (!count && el("preview-status").textContent === "Connecting…")
+        el("preview-status").textContent = "Live";
+      count++;
+      if (now - sample >= 1000) {
+        el("preview-status").textContent = (count * 1000 / (now - sample)).toFixed(1) + " preview fps";
+        sample = now;
+        count = 0;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(pull, Math.max(0, next - now));
+    };
+    ws.onclose = () => {
+      if (ws !== socket) return;
+      stopPreview();
+      el("preview-status").textContent = "Preview disconnected. Check Wi-Fi or try again after setup.";
+    };
+  }
+  el("toggle").onclick = () => {
+    if (live) return stopPreview();
+    live = true;
+    el("toggle").textContent = "Stop preview";
+    startStream();
+  };
+  el("quality").onchange = () => { disconnect(); startStream(); };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) disconnect();
+    else { refresh(); startStream(); }
+  });
+  window.addEventListener("pagehide", stopPreview);
+
+  async function refresh() {
+    if (installing || document.hidden) return;
+    try {
+      const response = await fetch("/status", {cache:"no-store"});
+      if (!response.ok) throw new Error();
+      const s = await response.json();
+      if (localSetup !== undefined && localSetup !== s.setup) return location.reload();
+      if (localSetup !== s.setup) {
+        localSetup = s.setup;
+        tab(localSetup ? "setup" : "status");
+        el("nav").hidden = localSetup;
+        el("network").hidden = !localSetup;
+        el("music").hidden = localSetup;
+        if (!s.setup) {
+          el("sign-in").open = !s.paired;
+          el("client-id").value = s.client_id || "";
+          el("callback").value = s.callback || "";
+          if (s.paired && !s.callback)
+            el("callback-help").textContent = "This pairing predates saved callback URLs. Only enter it again if you want to reconnect.";
+        }
+      }
+      el("connection").textContent = s.setup ? "Setup Wi-Fi · 192.168.4.1" : (s.ssid || "Home Wi-Fi") + " · " + s.address;
+      el("account").hidden = s.setup;
+      if (!s.setup) {
+        el("account").dataset.paired = s.paired;
+        el("pairing-state").textContent = s.paired ? "Spotify paired" : "Spotify not paired";
+        const error = s.error > 0 ? " (HTTP " + s.error + ")" : "";
+        const output = s.pattern ? "Test pattern" : s.artwork ? "Album artwork" : "TV snow";
+        el("playback").textContent = (s.paired ? s.playback + error : "Sign in to start") + " · " + output;
+        el("version").textContent = "Installed firmware · " + s.version;
+        el("stats").textContent = (s.fps10 ? (s.fps10 / 10).toFixed(1) + " render fps" : "Still frame") +
+          " · " + Math.round(s.heap / 1024) + " KiB free · " + s.slot;
+        if (lastMode !== s.pattern) {
+          el("display").elements.mode.value = s.pattern ? "pattern" : "artwork";
+          lastMode = s.pattern;
+        }
+        if (lastEffects !== s.effects) {
+          el("effects").checked = s.effects;
+          lastEffects = s.effects;
+        }
+      }
+      el("home-portal").hidden = !s.setup || !s.address;
+      if (s.address) {
+        el("ip-portal").href = "http://" + s.address + "/";
+        el("ip-portal").textContent = s.address;
+      }
+    } catch {
+      el("connection").textContent = "Waiting for the Stamp. Check your Wi-Fi connection.";
+    }
+  }
+  refresh();
+  setInterval(refresh, 4000);
 </script>
 </html>

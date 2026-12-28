@@ -8,10 +8,12 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
          "static const char setup_page[] = { ${setup_page_bytes} };\n")
 endif()
 
-idf_component_register(SRCS "main.c" "pattern.c" "spotify.c" "setup.c"
+# Project Nayuki's MIT-licensed encoder bundled with the pinned ESP-IDF.
+set(qr_dir "$ENV{IDF_PATH}/examples/common_components/qrcode")
+idf_component_register(SRCS "release.c" "setup_screen.c" "${qr_dir}/qrcodegen.c" "main.c" "pattern.c" "tuning.c" "artwork.c" "spotify.c" "setup.c"
                        INCLUDE_DIRS "."
-                       PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}"
+                       PRIV_INCLUDE_DIRS "${qr_dir}" "${CMAKE_CURRENT_BINARY_DIR}"
                        REQUIRES esp32_composite_video_lib
-                       PRIV_REQUIRES bootloader_support driver esp_event esp_http_client
+                       PRIV_REQUIRES app_update bootloader_support driver esp_event esp_http_client
                                      esp_http_server esp_netif esp_timer
-                                     esp_wifi json lwip mbedtls nvs_flash)
+                                     esp_wifi json lwip mbedtls mdns nvs_flash)

@@ -5,7 +5,7 @@ flash)**. It continuously generates a 320×240 non-interlaced NTSC-compatible
 monochrome picture (~60 fields/s) on the internal DAC at **GPIO25**. The
 static image contains a white border, 16 grayscale steps, a checker grid,
 and a center cross. The optional Spotify client can be paired from a phone
-and reports track changes over serial while the video output runs.
+and displays album covers with an optional TV tuning effect.
 Not for Stamp C3, S3, ESP32-C6, or any other chip lacking this DAC.
 
 ## Desktop preview
@@ -23,6 +23,90 @@ Composite timing and DAC levels still need testing on the board.
 
 Run `./simulate.sh --snapshot build/preview.bmp` to save the unfiltered
 320×240 image without opening a window.
+
+### Live Spotify artwork
+
+Run `./simulate.sh --spotify` with Python 3 and Pillow installed. The simulator
+reads `SPOTIFY_APP_CLIENT_ID` and `REDIRECT_URI` from the environment or
+a local `.env` file. Use the HTTPS callback page described under **Register
+the app once**. PKCE uses the public Client ID alone. Leave out the secret.
+
+Sign in with Spotify, click **Copy pairing response**, and paste it into the
+Vintage TV dialog on macOS or the terminal prompt elsewhere. Credentials
+last for this run. Start a song in Spotify. Every two seconds the preview
+checks playback and updates the title and centered 240×240 cover when
+needed. **O** opens the track in Spotify. **Esc** or **Q** quits. Playback
+is read-only. Idle playback clears the screen. This mode uses a Python
+Spotify client and the same C tuning renderer as the ESP32.
+
+### TV tuning effect
+
+Try `./simulate.sh --art path/to/cover.jpg` with a local image. Press **T**
+to toggle the effect in either artwork mode. On the Stamp, tap the onboard
+button after startup to toggle it. Holding the button during boot still
+opens setup. The Stamp enables effects on boot. Use **Settings** to toggle
+them. In the simulator effects start enabled for local images and disabled
+for Spotify. Use artwork you have permission to modify. [Spotify's visual
+content rules](https://developer.spotify.com/documentation/web-api/reference/get-track)
+require preserving artwork in its original form.
+
+With effects enabled, **N** starts a new random intro in the simulator.
+**F** skips to the outro. Press **F** again to try another one. The
+window title identifies the active effect. These keys leave playback alone.
+
+Each reveal randomly picks one of eight intros and one of six outros.
+The last intro and last displayed outro are excluded from their respective
+draws. A new track interrupts the current effect even if the cover stays
+the same. Pausing and resuming the same track preserves the sequence.
+
+- Intros include horizontal sync lock, vertical hold, channel surfing,
+  ghost reception, fine tuning, tube warm-up, antenna adjustment and
+  flyback distortion.
+- Outros include signal drift, loss of horizontal sync, vertical collapse,
+  ghost separation, weak broadcast and tracking failure. Ghost separation
+  uses one slow and two fast echoes before the final split.
+
+The first intro has two seconds (2.08 for vertical hold) followed by eight
+seconds of clear artwork. The five-second outro window includes any snow
+after a quick transition. The cover remains faintly visible through 30–60
+seconds of moving snow. Later cycles use 4–7 seconds for the intro and
+3–6 seconds of clear artwork. Each row renews its grain at a variable
+speed independent of the playback clock.
+
+Both clients wait two seconds between successful playback polls. Network
+latency, cover downloads and rate limits can extend the time to first
+display. Both reuse the current cover when its URL stays the same.
+
+The simulator targets 30 fps. The ESP32 waits for the end of visible
+video on alternating NTSC fields. The serial log
+reports frame rate, peak render time, over-budget frames and stack headroom
+when an effect changes or reaches 300 frames. Check these measurements on
+the board with Wi-Fi active.
+A single framebuffer keeps RAM low but can show tearing under load.
+The clean 240×240 packed cover uses 28,800 bytes and a 60×60 blur map
+uses 3,600 bytes in addition to the existing 38,400-byte framebuffer.
+The renderer uses about 1.2 KiB of state including two scratch rows and
+a noise phase per scanline. It regenerates grain from seeds and uses
+integer pixel offsets in place of the desktop studies’ full image history
+and subpixel sampling. The decoder borrows the playback response buffer after JSON parsing.
+
+The standalone firmware requests the square JPEG closest to 300 pixels
+from the Spotify CDN. The ESP32 ROM decoder requires baseline JPEG.
+When no cover is available the Stamp shows moving snow. Select the
+diagnostic pattern explicitly under **Settings**.
+Check the serial log for decoder status and minimum free heap.
+
+Test the playback bridge offline from the project root with the following commands.
+
+```sh
+mkdir -p build
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc \
+  tests/simulator_stream.c simulator/stream.c -o build/test_stream
+PYTHONPATH=. python3 tests/spotify_simulator.py | build/test_stream
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc \
+  src/tuning.c tests/tuning_test.c -lm -o build/tuning_test
+build/tuning_test
+```
 
 ## Build the firmware
 
@@ -49,16 +133,16 @@ cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
 build/pattern_test
 ```
 
-Run `./package.sh` to export the three images and merged flash image
-under `artifacts/`, inspect the firmware header, verify each image's offset
-in the merged image, and generate/check SHA256SUMS.
+Run `./package.sh` to export the OTA application and serial flash images to
+`artifacts/ota/` and verify their checksums. That directory is reserved for
+the new build. The original test-pattern images are in `artifacts/`.
 
 ## Spotify development build
 
 Build into a separate directory to keep the original bring-up image available:
 
 ```sh
-PLATFORMIO_CORE_DIR="$PWD/.pio-core" PLATFORMIO_BUILD_DIR="$PWD/.pio/build-spotify" \
+PLATFORMIO_CORE_DIR="$PWD/.pio-core" PLATFORMIO_BUILD_DIR="$PWD/.pio/build-ota" \
   .venv/bin/pio run
 ```
 
@@ -76,26 +160,48 @@ PLATFORMIO_CORE_DIR="$PWD/.pio-core" PLATFORMIO_BUILD_DIR="$PWD/.pio/build-spoti
 
 ### Pair from a phone
 
-1. Flash the Spotify development build. Use the same flash commands below
-   with `PLATFORMIO_BUILD_DIR="$PWD/.pio/build-spotify"` exported. The
-   existing prebuilt image in `artifacts/` is the test-pattern build.
-2. At first boot, copy the device's setup Wi-Fi password from the 115200-baud
-   serial log. Include that password with the gift. An unconfigured Stamp
-   opens setup for 20 minutes. To reopen setup on a configured Stamp, hold the
-   onboard button during power-on.
-3. Join **VintageTV-Setup** on the phone and open
-   [http://192.168.4.1/](http://192.168.4.1/). If the phone warns that the
-   network has no internet, stay connected. Enter the home Wi-Fi credentials,
-   followed by the Spotify Client ID and registered callback URL.
-4. Copy the generated sign-in link. Switch the phone to its normal Wi-Fi
-   or cellular data, open the link in a new browser tab, and sign in to
-   Spotify. Copy the pairing response from the callback page.
-5. Rejoin **VintageTV-Setup** and paste the response into **Finish pairing**
-   within 10 minutes of generating the sign-in link. The Stamp exchanges the
-   code over the home Wi-Fi and stores the refresh token on-device. After
-   pairing, the setup network closes and the phone can return to its normal
-   connection. Track and artist changes appear over serial. The TV continues
-   to show the test pattern.
+1. Flash the OTA development build using the USB instructions below. The
+   prebuilt image in `artifacts/` is the original test-pattern build.
+2. Scan the TV's Wi-Fi QR code or join **VintageTV-Setup** with the
+   case-sensitive password on screen. This password changes on reboot.
+   Stay connected when the phone warns that this network has no internet.
+3. Open [192.168.4.1](http://192.168.4.1/) on the setup network. Enter the
+   2.4 GHz Wi-Fi credentials and tap **Connect the Stamp**.
+4. Switch the phone back to home Wi-Fi. Open
+   [vintagetv.local](http://vintagetv.local/) or the home IP shown by the
+   portal. On **Setup**, enter the Spotify
+   Client ID and registered HTTPS callback URL. Select **Sign in with
+   Spotify**. If the new tab was blocked, use the link under **Finish
+   pairing**. The browser console also logs the temporary authorization URL.
+5. After signing in, copy the pairing response from the callback page and
+   paste it into **Finish pairing** within 10 minutes. The Stamp exchanges
+   the code and stores the refresh token on-device. A supported album cover
+   appears when a track is available.
+
+The portal shows the saved pairing and playback state. Client IDs persist.
+Older pairings have no stored callback URL until the next sign-in.
+On home Wi-Fi, **Status** opens first with the Spotify state, TV output,
+render rate, free heap and an optional preview. **Settings** controls the
+display mode and effects. **Setup** contains pairing and firmware updates.
+
+The preview uses a same-origin WebSocket. Smooth mode samples alternate
+pixels and rows (160×120, 9,600 bytes). Full resolution keeps all 320×240
+pixels (38,400 bytes). The browser unpacks 4-bit grayscale and scales the
+canvas, requesting up to 30 frames per second with at most two pulls pending.
+The preview rate depends on Wi-Fi. Render FPS counts TV redraws. As with
+scanout, a read can span two renders. Preview stops on tab changes, pauses
+while hidden and is unavailable when the TV displays setup credentials.
+
+The Stamp opens its setup network immediately if it has no credentials.
+If it cannot join or reconnect to the saved Wi-Fi for 30 seconds, it opens
+setup while continuing to retry. It closes setup when home Wi-Fi returns.
+When joining a newly entered network, it keeps setup open for 15 more seconds
+so you can see the assigned IP. Holding the onboard button during power-on reopens setup. This session can stay open
+for up to ten minutes while connected with previously saved credentials.
+Use only on a trusted home network. Anyone who can reach the LAN portal
+can preview the screen, change the Spotify pairing and install firmware
+without a password. Keep it off public networks. Wi-Fi changes are only
+available on the password-protected setup access point.
 
 ## Flash (only when the Stamp Pico is connected)
 
@@ -108,6 +214,7 @@ The board's rated power input is regulated 5 V, 500 mA, not its UART logic volta
 ```sh
 # From the repository root:
 export PLATFORMIO_CORE_DIR="$PWD/.pio-core"
+export PLATFORMIO_BUILD_DIR="$PWD/.pio/build-ota"
 .venv/bin/pio device list
 # Replace this example with the programmer's actual port:
 PORT=/dev/cu.usbserial-XXXX
@@ -121,6 +228,41 @@ the 115200 baud log should include
 `NTSC 320x240, 4bpp pattern active; GPIO25 -> video`.
 An existing firmware on the Stamp is overwritten by flashing; save it
 first if needed.
+
+The OTA layout keeps NVS at `0x9000`. To migrate an already-paired device
+without replacing NVS, use the upload command above or flash the four
+individual images from `artifacts/ota/` at these offsets:
+
+| Offset | Image |
+|---|---|
+| `0x1000` | `bootloader.bin` |
+| `0x8000` | `partitions.bin` |
+| `0x10000` | `firmware.bin` |
+| `0x3f0000` | `ota_data_initial.bin` |
+
+### Update over Wi-Fi
+
+After the one-time serial install, expand **Setup → Firmware update**.
+**Check for Updates** asks the ESP32 to fetch the GitHub Pages manifest
+over HTTPS. A newer compatible release shows a separate install button.
+There is no background polling or automatic installation. **Manual upload**
+accepts the OTA application `artifacts/ota/firmware.bin` independently of Pages.
+Keep the Stamp powered while it installs and restarts.
+
+To publish a release, increment `PROJECT_VER` in `CMakeLists.txt` (for
+example, `ota-2` to `ota-3`) and run `./package.sh`. Publish the matching
+`ota-N.bin` and `manifest.json` from `artifacts/ota/firmware/` together under
+`firmware/` on the `gh-pages` branch of `stewartadam/spotify-vintagetv`.
+Link the manifest to its exact source commit on main and include the license notices. Keep old binaries
+for cached manifests. Never upload the merged serial image as an OTA update.
+The device accepts the fixed HTTPS origin, checks the target, increasing
+version, image header, size and SHA-256 against the checked manifest.
+These checks trust the Pages publisher. The manifest is not independently signed.
+
+The update writes to the inactive slot. The new build confirms its boot
+after starting the portal and keeping home Wi-Fi or the setup network
+available through the startup check. If the new build resets before that
+confirmation, the bootloader returns to the previous app.
 
 ### Flash the prebuilt standalone image (no rebuild)
 
@@ -187,8 +329,10 @@ available under GPL-3.0-or-later.
 
 The firmware built with the composite video driver is distributed as a whole
 under [GPL-3.0-or-later](LICENSE-GPL-3.0). The complete driver is vendored in
-`components/esp32_composite_video_lib`, pinned to commit
+`components/esp32_composite_video_lib`, based on commit
 `a1f5c7669aa274f148157947cdb7c94459e23777` of
 [ESP32 Composite Video Library](https://github.com/aquaticus/esp32_composite_video_lib/tree/a1f5c7669aa274f148157947cdb7c94459e23777).
-Keep its copyright and license notices. The M5Stamp Pico board definition
+The QR code encoder is Project Nayuki’s MIT-licensed qrcodegen from ESP-IDF 4.4.5.
+The local driver uses an interrupt-safe binary semaphore for frame
+notifications to the single display task. Keep its copyright and license notices. The M5Stamp Pico board definition
 is from the open-source PlatformIO espressif32 platform's board definitions.

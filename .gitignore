@@ -5,3 +5,6 @@ sdkconfig*
 !sdkconfig.defaults
 build/
 .DS_Store
+.env
+artifacts/ota/
+__pycache__/
