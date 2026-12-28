@@ -1,0 +1,8 @@
+{
+  "target": "m5stamp-pico-4mb-ota",
+  "version": "ota-2",
+  "size": 1004208,
+  "sha256": "93278e106f5bb0cc8a499ee6c5bd43c53ff4d40e45b5acef5fc4ba2d9d1fe2b6",
+  "source": "https://github.com/stewartadam/spotify-vintagetv/tree/ae6b030f74199d430dd554d3edef4ea2417c6ae0",
+  "license": "GPL-3.0-or-later"
+}
